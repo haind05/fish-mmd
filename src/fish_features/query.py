@@ -4,7 +4,7 @@ import time
 import cv2
 import numpy as np
 from .extractor import extract_array
-from .preprocessing import segment
+from .preprocessing import segment, canonical_image
 from .retrieval import database_index, read_profile
 
 MAX_UPLOAD = 10 * 1024 * 1024
@@ -61,6 +61,35 @@ def png_data(image):
     return "data:image/png;base64,"+base64.b64encode(cv2.imencode(".png", image)[1]).decode()
 
 
+def search_dataset(image_id, images_root="data/images"):
+    """Rank the stored vector directly; read source pixels only for previews."""
+    start = time.perf_counter()
+    profile = read_profile()
+    index = database_index(profile["feature_config_id"])
+    record = next((r for r in index.records if r["image_id"] == image_id), None)
+    if record is None:
+        raise FileNotFoundError("Khong co vector hop le cho ID anh nay")
+    result = index.rank(record, profile)
+    elapsed = (time.perf_counter()-start)*1000
+    root = Path(images_root).resolve()
+    path = (root/record["path"]).resolve()
+    if not path.is_relative_to(root):
+        raise ValueError("Duong dan anh vuot dataset")
+    image = cv2.imdecode(np.frombuffer(path.read_bytes(), np.uint8), cv2.IMREAD_COLOR)
+    image = canonical_image(image, index.config)
+    mask, contour, bbox, _, _ = segment(image, index.config.white_threshold)
+    overlay = image.copy()
+    cv2.drawContours(overlay, [contour], -1, (30, 70, 240), 1)
+    x,y,w,h = bbox
+    cv2.rectangle(overlay, (x,y), (x+w-1,y+h-1), (0,150,95), 1)
+    return {**result, "query": record, "preparation": {"stored_vectors": True, "letterboxed": False,
+            "object_normalization": "original_dataset", "background_removal": {"applied": False}},
+            "previews": {"original": png_data(image), "mask": png_data(mask*255), "contour": png_data(overlay)},
+            "profile": profile, "feature_config": index.config.as_dict(), "dimensions": index.config.dimensions,
+            "gallery_count": len(index.records), "gallery_fingerprint": index.fingerprint, "normalizers": index.scalers,
+            "timing_ms": {"prepare_extract_and_index": 0, "ranking": round(elapsed,2), "through_ranking": round(elapsed,2)}}
+
+
 def search_bytes(raw, filename="query.png", flip=False, profile_path=None, index=None, background="none"):
     start = time.perf_counter()
     profile = read_profile(profile_path)
@@ -69,7 +98,9 @@ def search_bytes(raw, filename="query.png", flip=False, profile_path=None, index
         raise ValueError("Cau hinh query va gallery khong khop")
     artifacts = {}
     image, preparation = prepare_image(raw, index.config, flip, background, artifacts)
-    record = extract_array(image, raw, Path(filename).name, index.config)
+    record = extract_array(image, raw, "query.png", index.config)
+    image = canonical_image(image, index.config)
+    preparation["object_normalization"] = record["metadata"]["preprocessing"]
     extracted = time.perf_counter()
     result = index.rank(record, profile)
     finished = time.perf_counter()

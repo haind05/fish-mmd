@@ -1,5 +1,11 @@
 # Mục 3 — Triển khai trích rút và quản trị đặc trưng ảnh cá
 
+> Nội dung dưới mô tả triển khai phiên bản 1 và nguồn gốc các đặc trưng.
+> Phần màu sắc đã được cập nhật ở bản 1.1.0; xem [đối chiếu công thức và bảng PDF](color-report-alignment.md).
+> Phiên bản chính thức hiện dùng [chuẩn hóa vùng cá và đánh giá chỉ từ ảnh](image-only-v2.md).
+> Mã/tên loài không còn được tách từ tên file khi trích rút phiên bản 2;
+> kích thước vector giữ nguyên nhưng phải trích lại vì tiền xử lý và config_id đã đổi.
+
 ## 3.1. Mục tiêu và cơ sở kế thừa
 
 Theo mục 3 của đề bài, hệ thống cần triển khai các thuật toán/công cụ trích rút đặc trưng đã xác định ở bước 2 và xây dựng CSDL quản trị các đặc trưng của ảnh đã có. Mã nguồn này chuyển các phương pháp trong báo cáo thành quy trình chạy được trên toàn bộ dataset, lưu kết quả có cấu trúc và cho phép kiểm tra, cập nhật, tái lập.
@@ -94,7 +100,7 @@ Thứ tự 9 thành phần: `[μR,μG,μB,σR,σG,σB,τR,τG,τB]`, đúng tran
 
 ### Spatial Color Histogram
 
-Chia bounding box thành 3 cột × 2 hàng; phần dư phép chia nguyên đưa vào cột/hàng cuối, đúng quy ước trang 74. Duyệt hàng trên trái→phải R1–R3, rồi hàng dưới R4–R6. Mỗi ô chỉ thống kê pixel mask, cùng cấu hình 192 bin HSV như toàn cục. Chuẩn hóa riêng mỗi ô; vector ghép 1.152 số có tổng bằng số ô không rỗng, thường bằng 6, không phải bằng 1.
+Chia bounding box thành 3 cột × 2 hàng, ranh giới `x + floor(k*W/3)` và `y + floor(k*H/2)` để tái lập bảng trang 77–78. Công thức viết ở trang 74 cần thống nhất lại với bảng này, xem tài liệu đối chiếu màu sắc. Duyệt hàng trên trái→phải R1–R3, rồi hàng dưới R4–R6. Mỗi ô chỉ thống kê pixel mask, cùng cấu hình 192 bin HSV như toàn cục. Chuẩn hóa riêng mỗi ô; vector ghép 1.152 số có tổng bằng số ô không rỗng, thường bằng 6, không phải bằng 1.
 
 Ô rỗng được lưu histogram toàn 0, số pixel bằng 0 và cảnh báo `empty_spatial_region`. Số pixel từng ô lưu trong metadata để bước truy hồi biết ô nào thiếu dữ liệu. Khi làm mục 4 phải đặt quy tắc riêng cho ô rỗng, không áp dụng Hellinger phân bố chuẩn hóa vào vector toàn 0 và không mặc định hai ô thiếu là hoàn toàn giống nhau.
 

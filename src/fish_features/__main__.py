@@ -40,7 +40,7 @@ def unpack(archive, output):
 
 
 def batch(args):
-    config = Config.read(args.config)
+    config = Config.read(args.config) if args.config else Config()
     root, output = Path(args.images), Path(args.output)
     if not root.is_dir():
         raise ValueError(f"Khong tim thay thu muc anh: {root}")
@@ -107,9 +107,10 @@ def main():
     p.add_argument("--flip", action="store_true")
     p.add_argument("--background", choices=["none", "rmbg2"], default="none")
     p.add_argument("--output", default="outputs/query.json")
-    p = sub.add_parser("evaluate", help="Danh gia gallery/validation/test tach biet")
-    p.add_argument("--output", default="outputs/evaluation")
+    p = sub.add_parser("evaluate", help="Kiem tra so khop toan dataset voi trong so can bang")
+    p.add_argument("--output", default="outputs/dataset-balanced")
     p.add_argument("--profile")
+    p.add_argument("--activate", action="store_true", help="Cong bo bao cao va dung cau hinh da chon")
     p = sub.add_parser("bg-check", help="Kiem tra dependency, dang nhap va model RMBG-2.0")
     p.add_argument("--load", action="store_true", help="Tai va nap model bang credential Hugging Face local")
     args = parser.parse_args()
@@ -128,7 +129,10 @@ def main():
         elif args.command == "evaluate":
             from .evaluation import evaluate
             report = evaluate(args.output, args.profile)
-            print(json.dumps({k: report[k] for k in ("split_counts", "selected_candidate", "validation", "test", "seconds")}, indent=2))
+            if args.activate:
+                from .evaluation import activate
+                activate(report)
+            print(json.dumps(report, indent=2))
         elif args.command == "bg-check":
             from .background import status, warmup
             print(json.dumps(warmup() if args.load else status(), ensure_ascii=False, indent=2))

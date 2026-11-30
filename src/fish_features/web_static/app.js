@@ -27,12 +27,9 @@ async function refresh(){
   try{
     const data=await api('/api/overview');
     $('images-count').textContent=number(data.images);
-    $('species-count').textContent=number(data.species);
+    $('unique-count').textContent=number(data.unique_images);
     $('features-count').textContent=number(data.feature_sets);
     $('db-status').textContent='Đã kết nối';
-    const selected=$('species').value;
-    $('species').innerHTML='<option value="">Tất cả loài</option>'+data.species_options.filter(s=>s.species_code!==null).map(s=>`<option value="${s.species_code}">${esc(s.species_name)} (${s.count})</option>`).join('');
-    $('species').value=selected;
     await loadGallery();
   }catch(error){notice(error.message);$('db-status').textContent='Chưa kết nối';$('grid').innerHTML='<div class="empty">Hãy khởi động CSDL rồi bấm Làm mới dữ liệu.</div>';}
   finally{$('refresh').disabled=false;}
@@ -42,12 +39,12 @@ async function loadGallery(){
   $('grid').innerHTML='<div class="empty">Đang tải ảnh từ CSDL…</div>';
   $('previous').disabled=true;$('next').disabled=true;
   try{
-    const query=new URLSearchParams({page,q:$('search').value,species:$('species').value});
+    const query=new URLSearchParams({page,q:$('search').value});
     const data=await api('/api/images?'+query);
     if(request!==galleryRequest)return;
     page=data.page;pages=data.pages;
     $('result-count').textContent=`${number(data.total)} ảnh`;
-    $('grid').innerHTML=data.items.length ? data.items.map(i=>`<button class="card" data-id="${i.image_id}" aria-label="Xem ${esc(i.species_name || i.relative_path)}"><img loading="lazy" src="/media/${i.image_id}" alt="${esc(i.species_name || 'Ảnh cá')}"><span class="card-copy"><span class="species-name">${esc(i.species_name || 'Chưa có tên loài')}</span><span class="filename" title="${esc(i.relative_path)}">${esc(i.relative_path)}</span><span class="card-meta"><span>${i.width} × ${i.height} px</span><span class="badge">${i.feature_count ? 'Có đặc trưng' : 'Chưa trích rút'}</span></span></span></button>`).join('') : '<div class="empty">Không tìm thấy ảnh phù hợp. Hãy thử tên khác hoặc chọn tất cả loài.</div>';
+    $('grid').innerHTML=data.items.length ? data.items.map(i=>`<button class="card" data-id="${i.image_id}" aria-label="Xem ${'Ảnh #'+i.image_id}"><img loading="lazy" src="/media/${i.image_id}" alt="${'Ảnh #'+i.image_id}"><span class="card-copy"><span class="species-name">${'Ảnh #'+i.image_id}</span><span class="filename" title="ID ${i.image_id}">ID ${i.image_id}</span><span class="card-meta"><span>${i.width} × ${i.height} px</span><span class="badge">${i.feature_count ? 'Có đặc trưng' : 'Chưa trích rút'}</span></span></span></button>`).join('') : '<div class="empty">Không tìm thấy ảnh phù hợp. Hãy thử ID ảnh khác.</div>';
     $('page-label').textContent=`Trang ${page} / ${pages}`;
     $('previous').disabled=page<=1;$('next').disabled=page>=pages;
     $('grid').querySelectorAll('.card').forEach(card=>card.onclick=()=>openDetail(card.dataset.id));
@@ -62,18 +59,18 @@ async function openDetail(id){
     const data=await api('/api/images/'+id);
     if(request!==detailRequest || !$('detail').open)return;
     current=data;
-    $('detail-title').textContent=data.image.species_name || 'Chi tiết ảnh';
+    $('detail-title').textContent='Ảnh #'+data.image.image_id;
     renderDetail(0);
   }catch(error){if(request===detailRequest)$('detail-body').innerHTML=`<div class="error">${esc(error.message)}</div>`;}
 }
 function renderDetail(index){
   feature=current.features[index];
   const img=current.image;
-  const previews=[['original','Ảnh gốc'],['mask','Mặt nạ vùng cá'],['contour','Đường bao & bounding box']];
+  const previews=[['original','Ảnh gốc'],['normalized','Vùng cá chuẩn hóa'],['mask','Mặt nạ vùng cá'],['contour','Đường bao & bounding box']];
   const config=feature ? '&config='+feature.config_id : '';
-  $('detail-body').innerHTML=`<p class="detail-file">${esc(img.relative_path)} · ${img.width} × ${img.height} px · ID ${img.image_id}</p>
+  $('detail-body').innerHTML=`<p class="detail-file">Ảnh #${img.image_id} · ${img.width} × ${img.height} px · ID ${img.image_id}</p>
   <div class="preview-grid">${previews.map(([key,title])=>`<figure><img src="/media/${img.image_id}?kind=${key}${config}" alt="${title}"><figcaption>${title}</figcaption></figure>`).join('')}</div>
-  <p class="muted">Mặt nạ và đường bao được dựng lại từ ảnh gốc theo ngưỡng của cấu hình đang chọn. Các vector bên dưới là dữ liệu đã lưu trong CSDL.</p>
+  <p class="muted">Mặt nạ và đường bao dùng cùng bước chuẩn hóa vùng cá của cấu hình đang chọn. Các vector bên dưới là dữ liệu đã lưu trong CSDL.</p>
   <button id="query-this-image" class="primary">Dùng ảnh này tìm tương đồng</button>
   ${!feature ? '<div class="error">Ảnh này chưa có bộ đặc trưng hợp lệ trong CSDL.</div>' : `
   <div class="detail-toolbar"><label>Cấu hình trích rút<select id="config-choice">${current.features.map((f,i)=>`<option value="${i}" ${i===index?'selected':''}>${esc(f.parameters.algorithm_version)} · ${f.config_id.slice(0,12)} · ${new Date(f.extracted_at).toLocaleString('vi-VN')}</option>`).join('')}</select></label><button id="download" class="secondary">Tải dữ liệu JSON</button></div>
@@ -124,7 +121,6 @@ function drawFeature(){
   $('vector-table').innerHTML=values.map((v,i)=>`<tr><td>${esc(labelFor(key,i))}</td><td>${esc(v)}</td></tr>`).join('');
 }
 $('filters').onsubmit=e=>{e.preventDefault();page=1;notice('');loadGallery();};
-$('species').onchange=()=>{page=1;loadGallery();};
 $('previous').onclick=()=>{page--;loadGallery();};
 $('next').onclick=()=>{page++;loadGallery();};
 $('refresh').onclick=refresh;

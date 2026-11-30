@@ -5,7 +5,7 @@ import json
 
 @dataclass(frozen=True)
 class Config:
-    algorithm_version: str = "1.0.0"
+    algorithm_version: str = "1.1.0"
     expected_width: int = 640
     expected_height: int = 320
     white_threshold: int = 245

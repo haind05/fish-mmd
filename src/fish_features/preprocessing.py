@@ -3,6 +3,24 @@ import cv2
 import numpy as np
 
 
+def canonical_image(image, config):
+    """Version 2: isolate the fish and fit its bounding box with a 5% canvas margin."""
+    if config.algorithm_version != "2.0.0":
+        return image
+    mask, _, (x, y, w, h), _, _ = segment(image, config.white_threshold)
+    foreground = image.copy()
+    foreground[mask == 0] = 255
+    crop = foreground[y:y+h, x:x+w]
+    tw, th = config.expected_width, config.expected_height
+    scale = min(tw*.9/w, th*.9/h)
+    nw, nh = max(1, round(w*scale)), max(1, round(h*scale))
+    resized = cv2.resize(crop, (nw, nh), interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_LINEAR)
+    canvas = np.full((th, tw, 3), 255, np.uint8)
+    left, top = (tw-nw)//2, (th-nh)//2
+    canvas[top:top+nh, left:left+nw] = resized
+    return canvas
+
+
 def read_image(path, config):
     # imdecode ho tro duong dan Unicode tren Windows.
     raw = Path(path).read_bytes()

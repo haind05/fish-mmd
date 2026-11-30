@@ -3,7 +3,7 @@ import hashlib
 import re
 import cv2
 import numpy as np
-from .preprocessing import read_image, segment
+from .preprocessing import read_image, segment, canonical_image
 from .texture import circular_lbp, glcm_features
 from .shape import shape_features
 from .color import color_features
@@ -18,6 +18,8 @@ def extract_array(image, raw, relative_path, config, artifacts=None):
     """Dung chung cho anh dataset va anh truy van da dua ve canvas chuan."""
     if image.dtype != np.uint8 or image.shape != (config.expected_height, config.expected_width, 3):
         raise ValueError("Can anh BGR 8-bit tren canvas chuan")
+    source_pixels = hashlib.sha256(image.tobytes()).hexdigest()
+    image = canonical_image(image, config)
     mask, contour, bbox, warnings, retained = segment(image, config.white_threshold)
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
     glcm, pairs = glcm_features(gray, mask, config)
@@ -31,17 +33,19 @@ def extract_array(image, raw, relative_path, config, artifacts=None):
     for name, values in groups.items():
         if len(values) != config.dimensions[name] or not np.isfinite(values).all():
             raise ValueError(f"Vector {name} khong hop le")
-    match = re.fullmatch(r"species_(\d+)_(.+)_(\d+)\.[^.]+", Path(relative_path).name)
+    match = None if config.algorithm_version == "2.0.0" else re.fullmatch(r"species_(\d+)_(.+)_(\d+)\.[^.]+", Path(relative_path).name)
     record = {"path": relative_path,
         "sha256": hashlib.sha256(raw).hexdigest(),
-        "pixel_sha256": hashlib.sha256(image.tobytes()).hexdigest(),
+        "pixel_sha256": source_pixels,
         "width": image.shape[1], "height": image.shape[0],
         "species_code": int(match[1]) if match else None,
         "species_name": match[2].replace("_", " ") if match else None,
         "source_image_id": match[3] if match else None,
         "config_id": config.config_id,
         "features": {k: v.tolist() for k, v in groups.items()},
-        "metadata": {**shape_meta, "bbox_xywh": list(bbox), "occupancy": float(mask.mean()),
+        "metadata": {**shape_meta, "canonical_pixel_sha256": hashlib.sha256(image.tobytes()).hexdigest(),
+            "preprocessing": "fish_bbox_5_percent_margin" if config.algorithm_version == "2.0.0" else "original_canvas",
+            "bbox_xywh": list(bbox), "occupancy": float(mask.mean()),
             "retained_component_fraction": retained, "glcm_pair_counts": pairs,
             "lbp_valid_centers": valid_centers, "spatial_pixel_counts": region_counts,
             "warnings": warnings}}

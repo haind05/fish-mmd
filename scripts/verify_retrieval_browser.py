@@ -18,6 +18,11 @@ def main():
         page.wait_for_selector('.card')
         page.wait_for_selector('.weight-grid')
         page.wait_for_selector('#download-evaluation')
+        report = page.request.get('http://127.0.0.1:8000/api/evaluation').json()
+        assert report['protocol'] == 'dataset_balanced_v3'
+        assert report['uses_species_or_filenames_as_labels'] is False
+        assert page.locator('#species').count() == 0
+        assert page.locator('#evaluation-profile-note').inner_text() == 'Cấu hình chính thức khớp cấu hình đã kiểm tra.'
         # Bo model cho luong hoi quy anh dataset da co nen trang.
         page.locator('#remove-background').uncheck()
         page.locator('#query-file').set_input_files(str(source.resolve()))
@@ -31,6 +36,14 @@ def main():
         data = json.loads((output / 'search-result.json').read_text(encoding='utf-8'))
         assert page.locator('.result-card').count() == 5
         assert data['excluded_identical'] == 1
+        assert data['feature_config']['algorithm_version'] == '1.1.0'
+        assert data['query']['species_code'] is None
+        assert data['preparation']['object_normalization'] == 'original_canvas'
+        assert all('species_name' not in r for r in data['results'])
+        assert min(data['profile']['weights'].values()) > 0
+        assert all(abs(sum(c['contribution'] for c in r['components'].values())-r['distance']) < 1e-12 for r in data['results'])
+        direct = page.request.post('http://127.0.0.1:8000/api/search?id='+str(data['results'][0]['image_id'])).json()
+        assert direct['preparation']['stored_vectors'] is True
         assert data['query']['path'] not in [r['path'] for r in data['results']]
         assert [r['distance'] for r in data['results']] == sorted(r['distance'] for r in data['results'])
         for key in data['dimensions']:

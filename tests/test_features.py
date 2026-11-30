@@ -94,3 +94,12 @@ def test_config_identity_survives_json_roundtrip():
     c = Config()
     restored = Config(**json.loads(json.dumps(c.as_dict())))
     assert c.config_id == restored.config_id
+
+
+def test_spatial_boundaries_reproduce_report_tables_on_uneven_width():
+    image = np.full((4, 8, 3), (0, 0, 255), dtype=np.uint8)
+    mask = np.ones((4, 8), dtype=np.uint8)
+    _,_,_,counts = color_features(image,mask,(0,0,8,4),Config())
+    assert counts == [4,6,6,4,6,6]  # edges 0,2,5,8
+    _,_,_,legacy = color_features(image,mask,(0,0,8,4),Config(algorithm_version='1.0.0'))
+    assert legacy == [4,4,8,4,4,8]

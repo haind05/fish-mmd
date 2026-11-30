@@ -25,8 +25,14 @@ def color_features(bgr, mask, bbox, config):
     cols, rows = config.spatial_columns, config.spatial_rows
     if w < cols or h < rows:
         raise ValueError("Bounding box nho hon luoi spatial")
-    xs = [x + k*(w//cols) for k in range(cols)] + [x+w]
-    ys = [y + k*(h//rows) for k in range(rows)] + [y+h]
+    if config.algorithm_version in ("1.0.0", "2.0.0"):
+        # Preserve historical vectors under their original config_id.
+        xs = [x + k*(w//cols) for k in range(cols)] + [x+w]
+        ys = [y + k*(h//rows) for k in range(rows)] + [y+h]
+    else:
+        # Reproduce PDF tables (pp. 77-78): floor(k*W/cols), not k*floor(W/cols).
+        xs = [x + k*w//cols for k in range(cols+1)]
+        ys = [y + k*h//rows for k in range(rows+1)]
     histograms, counts = [], []
     for row in range(rows):
         for col in range(cols):

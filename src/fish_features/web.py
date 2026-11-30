@@ -9,8 +9,9 @@ import cv2
 import numpy as np
 from psycopg.rows import dict_row
 from .database import connect
-from .preprocessing import segment
-from .query import MAX_UPLOAD, search_bytes
+from .preprocessing import segment, canonical_image
+from .config import Config
+from .query import MAX_UPLOAD, search_bytes, search_dataset
 from .retrieval import read_profile
 from .background import BackgroundUnavailable, status as background_status
 
@@ -19,33 +20,28 @@ STATIC = Path(__file__).parent / "web_static"
 
 def overview():
     with connect() as conn:
-        images, species = conn.execute("SELECT count(*),count(DISTINCT species_code) FROM images").fetchone()
-        count = conn.execute("SELECT count(*) FROM feature_catalog").fetchone()[0]
+        images, unique_images = conn.execute("SELECT count(*),count(DISTINCT pixel_sha256) FROM images").fetchone()
+        count = conn.execute("SELECT count(*) FROM feature_catalog WHERE config_id=%s", (read_profile()["feature_config_id"],)).fetchone()[0]
         conn.row_factory = dict_row
         configs = conn.execute("SELECT config_id,parameters,dimensions FROM extraction_configs ORDER BY created_at").fetchall()
-        species_rows = conn.execute("SELECT species_code,species_name,count(*) AS count FROM images GROUP BY species_code,species_name ORDER BY species_name NULLS LAST").fetchall()
-    return dict(images=images, species=species, feature_sets=count, configs=configs, species_options=species_rows)
+    return dict(images=images, unique_images=unique_images, feature_sets=count, configs=configs)
 
 
 def gallery(query):
     page = max(1, int(query.get("page", ["1"])[0]))
     text = query.get("q", [""])[0].strip()[:200]
-    species = query.get("species", [""])[0]
     conditions, params = [], []
     if text:
-        conditions.append("(relative_path ILIKE %s OR species_name ILIKE %s)")
+        conditions.append("(CAST(image_id AS TEXT) ILIKE %s OR pixel_sha256 ILIKE %s)")
         params.extend([f"%{text}%", f"%{text}%"])
-    if species:
-        conditions.append("species_code=%s")
-        params.append(int(species))
     where = " WHERE " + " AND ".join(conditions) if conditions else ""
     with connect() as conn:
         total = conn.execute("SELECT count(*) FROM images"+where, params).fetchone()[0]
         page = min(page, max(1, (total+23)//24))
         conn.row_factory = dict_row
-        rows = conn.execute("""SELECT image_id,relative_path,species_name,species_code,width,height,
+        rows = conn.execute("""SELECT image_id,relative_path,width,height,
             (SELECT count(*) FROM image_features f WHERE f.image_id=images.image_id AND f.source_sha256=images.sha256) AS feature_count
-            FROM images"""+where+" ORDER BY relative_path LIMIT 24 OFFSET %s", params+[(page-1)*24]).fetchall()
+            FROM images"""+where+" ORDER BY pixel_sha256,sha256 LIMIT 24 OFFSET %s", params+[(page-1)*24]).fetchall()
     return dict(items=rows, total=total, page=page, pages=max(1, (total+23)//24))
 
 
@@ -57,7 +53,7 @@ def detail(image_id):
             raise FileNotFoundError("Khong tim thay anh")
         features = conn.execute("""SELECT f.*,c.parameters,c.dimensions FROM image_features f
             JOIN extraction_configs c USING(config_id)
-            WHERE image_id=%s AND source_sha256=%s ORDER BY extracted_at DESC""", (image_id, image["sha256"])).fetchall()
+            WHERE image_id=%s AND source_sha256=%s ORDER BY (f.config_id=%s) DESC,extracted_at DESC""", (image_id, image["sha256"], read_profile()["feature_config_id"])).fetchall()
     return dict(image=image, features=features)
 
 
@@ -69,11 +65,13 @@ def resolve_image(root, relative):
 
 
 @lru_cache(maxsize=128)
-def image_preview(path, mtime, kind, threshold):
+def image_preview(path, mtime, kind, threshold, version="1.0.0"):
     bgr = cv2.imdecode(np.frombuffer(Path(path).read_bytes(), np.uint8), cv2.IMREAD_COLOR)
     if bgr is None:
         raise ValueError("Khong doc duoc anh")
     if kind != "original":
+        bgr = canonical_image(bgr, Config(algorithm_version=version, white_threshold=threshold))
+    if kind not in ("original", "normalized"):
         mask, contour, bbox, _, _ = segment(bgr, threshold)
         if kind == "mask":
             bgr = cv2.cvtColor(mask*255, cv2.COLOR_GRAY2BGR)
@@ -126,7 +124,7 @@ class Handler(BaseHTTPRequestHandler):
             elif url.path.startswith("/media/"):
                 image_id = int(url.path.rsplit("/", 1)[1])
                 kind = query.get("kind", ["original"])[0]
-                if kind not in {"original", "mask", "contour"}:
+                if kind not in {"original", "normalized", "mask", "contour"}:
                     raise ValueError("Loai anh khong hop le")
                 record = detail(image_id)
                 requested = query.get("config", [""])[0]
@@ -136,7 +134,8 @@ class Handler(BaseHTTPRequestHandler):
                 feature = feature or next(iter(record["features"]), None)
                 threshold = feature["parameters"]["white_threshold"] if feature else 245
                 path = resolve_image(self.server.images_root, record["image"]["relative_path"])
-                self.respond(image_preview(str(path), path.stat().st_mtime_ns, kind, threshold), "image/png")
+                version = feature["parameters"]["algorithm_version"] if feature else "1.0.0"
+                self.respond(image_preview(str(path), path.stat().st_mtime_ns, kind, threshold, version), "image/png")
             else:
                 self.respond({"error": "Khong tim thay duong dan"}, status=404)
         except FileNotFoundError as exc:
@@ -164,10 +163,8 @@ class Handler(BaseHTTPRequestHandler):
             if query.get("id"):
                 if length:
                     raise ValueError("Khong gui kem upload khi dung ID dataset")
-                record = detail(int(query["id"][0]))
-                path = resolve_image(self.server.images_root, record["image"]["relative_path"])
-                raw, filename = path.read_bytes(), path.name
-                background = "none"  # Dataset da chuan hoa, khong infer lai model.
+                self.respond(search_dataset(int(query["id"][0]), self.server.images_root))
+                return
             else:
                 raw, filename = self.rfile.read(length), query.get("filename", ["query.png"])[0]
                 background = query.get("background", ["none"])[0]

@@ -1,5 +1,8 @@
 # Kết quả kiểm chứng mục 3
 
+> Đây là kết quả lịch sử của phiên bản 1. Xem [kết quả chính thức phiên bản 2](automatic-results.md)
+> và [protocol chỉ dựa vào ảnh](image-only-v2.md). Các số liệu về mã loài ở dưới không được dùng cho bản 2.
+
 Chạy ngày **20/11/2026** trên workspace project, Python 3.14, NumPy 2.5.5, OpenCV 5.1.0, Psycopg 3.3.9; PostgreSQL 17 trong Docker.
 
 ## Trích rút toàn bộ dataset

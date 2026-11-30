@@ -91,6 +91,6 @@ def test_dataset_query_never_runs_background_model(server, monkeypatch, tmp_path
     # server fixture dung tmp_path lam images_root.
     (tmp_path/'fish.png').write_bytes(b'image')
     monkeypatch.setattr(web, 'detail', lambda image_id: {'image': {'relative_path':'fish.png'}})
-    monkeypatch.setattr(web, 'search_bytes', lambda raw, filename, flip, background: {'background':background})
+    monkeypatch.setattr(web, 'search_dataset', lambda image_id, images_root: {'background':'none', 'stored_vectors':True})
     with urlopen(Request(server+'/api/search?id=1&background=rmbg2', data=b'', method='POST')) as response:
         assert json.load(response)['background'] == 'none'
